@@ -8,6 +8,7 @@ import MoltEntry from "../../../models/MoltEntry";
 import { isS3Configured, putObject, objectKeyFor } from "../../../lib/s3";
 import { readFile, unlink } from "fs/promises";
 import path from "path";
+import { localUploadPath } from "@/lib/upload-safety";
 
 function guessContentTypeByExt(ext: string) {
   const map: Record<string, string> = {
@@ -47,8 +48,9 @@ export async function POST() {
 
     for (const att of atts) {
       const url: string = att?.url || "";
-      if (!url.startsWith("/uploads/")) continue; // only migrate local filesystem references
-      const filePath = path.join(process.cwd(), "public", url);
+      // Only migrate the user's own local uploads; anything else (incl. traversal) is skipped.
+      const filePath = localUploadPath(url, session.user.id);
+      if (!filePath) continue;
       const filename = path.basename(filePath);
       const ext = (filename.split(".").pop() || "jpg").toLowerCase();
       try {

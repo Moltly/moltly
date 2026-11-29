@@ -10,7 +10,8 @@ import BreedingEntry from "../../../models/BreedingEntry";
 import ResearchStack from "../../../models/ResearchStack";
 import SpecimenCover from "../../../models/SpecimenCover";
 import User from "../../../models/User";
-import { deleteObject, isS3Configured, keyFromS3Url } from "../../../lib/s3";
+import { deleteObject, isS3Configured } from "../../../lib/s3";
+import { ownedS3Key } from "@/lib/upload-safety";
 
 export async function DELETE() {
   const session = await getServerSession(authOptions);
@@ -49,7 +50,7 @@ export async function DELETE() {
     if (useS3 && attachmentUrls.length > 0) {
       await Promise.all(
         attachmentUrls.map(async (url) => {
-          const key = keyFromS3Url(url);
+          const key = ownedS3Key(url, userId);
           if (key) {
             try {
               await deleteObject(key);

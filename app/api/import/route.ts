@@ -12,12 +12,13 @@ import Specimen from "../../../models/Specimen";
 import SpecimenCover from "../../../models/SpecimenCover";
 import { sanitizeStackCreate, type StackPayload } from "../../../lib/research-stacks";
 import path from "path";
-import { mkdir, writeFile } from "fs/promises";
+import { mkdir, readFile, writeFile } from "fs/promises";
 import crypto from "crypto";
 import { isS3Configured, putObject, objectKeyFor } from "../../../lib/s3";
 import { ImportPayloadSchema, type ImportPayload } from "@/lib/schemas/import";
 import type { AttachmentWithDataInput } from "@/lib/schemas/attachments";
 import { Types } from "mongoose";
+import { fetchAllowedImage, localUploadPath } from "@/lib/upload-safety";
 
 function parseDataUrl(dataUrl: string): { mime: string; buffer: Buffer } | null {
   try {
@@ -29,6 +30,21 @@ function parseDataUrl(dataUrl: string): { mime: string; buffer: Buffer } | null 
   } catch {
     return null;
   }
+}
+
+function guessMimeFromPath(filePath: string): string | undefined {
+  const ext = path.extname(filePath).slice(1).toLowerCase();
+  const map: Record<string, string> = {
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    png: "image/png",
+    webp: "image/webp",
+    gif: "image/gif",
+    heic: "image/heic",
+    heif: "image/heif",
+    avif: "image/avif",
+  };
+  return map[ext];
 }
 
 function extFromMime(mime?: string): string {
@@ -43,72 +59,6 @@ function extFromMime(mime?: string): string {
     "image/avif": "avif",
   };
   return mime && map[mime] ? map[mime] : "jpg";
-}
-const ALLOWED_IMAGE_HOSTS: string[] = (() => {
-  const hosts = new Set<string>();
-
-  const rawEnvHosts = (process.env.IMAGE_PROXY_ALLOWED_HOSTS || "")
-    .split(",")
-    .map((value) => value.trim())
-    .filter(Boolean);
-
-  for (const value of rawEnvHosts) {
-    try {
-      const parsed = new URL(value);
-      if (parsed.hostname) hosts.add(parsed.hostname.toLowerCase());
-    } catch {
-      hosts.add(value.toLowerCase());
-    }
-  }
-
-  const s3Base = process.env.S3_PUBLIC_URL || process.env.S3_ENDPOINT || "";
-  if (s3Base) {
-    try {
-      const parsed = new URL(s3Base);
-      if (parsed.hostname) hosts.add(parsed.hostname.toLowerCase());
-    } catch {
-      hosts.add(s3Base.toLowerCase());
-    }
-  }
-
-  return Array.from(hosts);
-})();
-
-function isLocalHostname(hostname: string): boolean {
-  const value = hostname.toLowerCase();
-  return (
-    value === "localhost" ||
-    value === "127.0.0.1" ||
-    value === "::1" ||
-    value.endsWith(".localhost")
-  );
-}
-
-function isIpHostname(hostname: string): boolean {
-  return /^[0-9.]+$/.test(hostname) || hostname.includes(":");
-}
-
-function resolveAllowedImageUrl(raw: string): URL | null {
-  try {
-    const url = new URL(raw);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-
-    const hostname = url.hostname.toLowerCase();
-    if (!hostname || isLocalHostname(hostname) || isIpHostname(hostname)) {
-      return null;
-    }
-
-    if (ALLOWED_IMAGE_HOSTS.length === 0) {
-      return url;
-    }
-
-    const isAllowedHost = ALLOWED_IMAGE_HOSTS.some(
-      (allowed) => hostname === allowed || hostname.endsWith(`.${allowed}`)
-    );
-    return isAllowedHost ? url : null;
-  } catch {
-    return null;
-  }
 }
 
 async function normalizeAttachments(
@@ -133,20 +83,15 @@ async function normalizeAttachments(
           mime = mime || parsed.mime;
         }
       } else if (a?.url) {
-        const remote = resolveAllowedImageUrl(a.url);
+        const remote = await fetchAllowedImage(a.url);
         if (remote) {
-          try {
-            const res = await fetch(remote.toString());
-            if (res.ok) {
-              const arr = await res.arrayBuffer();
-              buffer = Buffer.from(arr);
-              mime = mime || res.headers.get("content-type") || undefined;
-            }
-          } catch {}
+          buffer = remote.buffer;
+          mime = mime || remote.mime;
         }
       }
 
-      let url = a?.url || "";
+      // Never persist relative URLs we didn't produce; they would later be treated as server paths.
+      let url = a?.url && (!a.url.startsWith("/") || localUploadPath(a.url)) ? a.url : "";
       const filenameBase =
         (a?.name && a.name.replace(/\\|\//g, " ").replace(/[^a-zA-Z0-9._-]/g, "_")) || "attachment";
       const ext = extFromMime(mime);
@@ -197,27 +142,22 @@ async function normalizeImageUrl(
         buffer = parsed.buffer;
         mime = parsed.mime;
       }
-    } else {
-      let resolvedUrl: URL | null = null;
-      if (raw.startsWith("/")) {
-        try {
-          resolvedUrl = new URL(raw, requestUrl);
-        } catch {
-          resolvedUrl = null;
-        }
-      } else {
-        resolvedUrl = resolveAllowedImageUrl(raw);
+    } else if (raw.startsWith("/")) {
+      // Same-server path (e.g. a non-embedded export). Read it from disk instead of fetching,
+      // and only if it's a well-formed /uploads/<user>/<file> path.
+      const filePath = localUploadPath(raw.trim());
+      if (!filePath) return undefined;
+      try {
+        buffer = await readFile(filePath);
+        mime = guessMimeFromPath(filePath);
+      } catch {
+        return undefined;
       }
-
-      if (resolvedUrl) {
-        try {
-          const res = await fetch(resolvedUrl.toString());
-          if (res.ok) {
-            const arr = await res.arrayBuffer();
-            buffer = Buffer.from(arr);
-            mime = res.headers.get("content-type") || undefined;
-          }
-        } catch {}
+    } else {
+      const remote = await fetchAllowedImage(raw);
+      if (remote) {
+        buffer = remote.buffer;
+        mime = remote.mime;
       }
     }
 

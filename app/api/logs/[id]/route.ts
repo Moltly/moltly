@@ -8,9 +8,9 @@ import MoltEntry from "../../../../models/MoltEntry";
 import Specimen from "../../../../models/Specimen";
 import getMongoClientPromise from "../../../../lib/mongodb";
 import { ObjectId } from "mongodb";
-import path from "path";
 import { unlink } from "fs/promises";
-import { isS3Configured, keyFromS3Url, deleteObject } from "../../../../lib/s3";
+import { isS3Configured, deleteObject } from "../../../../lib/s3";
+import { localUploadPath, ownedS3Key } from "@/lib/upload-safety";
 
 type RouteContext = {
   params: Promise<{ id?: string | string[] }>;
@@ -278,12 +278,12 @@ export async function PATCH(request: Request, context: RouteContext) {
       await Promise.all(
         removedAttachmentUrls.map(async (url) => {
           if (useS3) {
-            const key = keyFromS3Url(url);
+            const key = ownedS3Key(url, String(entry.userId));
             if (key) {
               try { await deleteObject(key); } catch {}
             }
-          } else if (url.startsWith("/uploads/")) {
-            const file = path.join(process.cwd(), "public", url);
+          } else if (localUploadPath(url, String(entry.userId))) {
+            const file = localUploadPath(url, String(entry.userId))!;
             try { await unlink(file); } catch {}
           }
         })
@@ -328,12 +328,12 @@ export async function DELETE(_request: Request, context: RouteContext) {
       await Promise.all(
         urls.map(async (url) => {
           if (useS3) {
-            const key = keyFromS3Url(url);
+            const key = ownedS3Key(url, String(entry.userId));
             if (key) {
               try { await deleteObject(key); } catch {}
             }
-          } else if (url.startsWith("/uploads/")) {
-            const file = path.join(process.cwd(), "public", url);
+          } else if (localUploadPath(url, String(entry.userId))) {
+            const file = localUploadPath(url, String(entry.userId))!;
             try { await unlink(file); } catch {}
           }
         })
