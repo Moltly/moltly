@@ -4,13 +4,8 @@ set -euo pipefail
 set -x
 
 get_latest_node_version() {
-  # Prefer index.tab (simple, sorted latest first); fallback to index.json
-  LATEST=$(curl -fsSL --retry 5 https://nodejs.org/dist/index.tab 2>/dev/null | awk 'NR==2{print $1}') || true
-  if [ -n "${LATEST:-}" ]; then
-    echo "${LATEST#v}"
-    return 0
-  fi
-  LATEST=$(curl -fsSL --retry 5 https://nodejs.org/dist/index.json 2>/dev/null | grep -oE '"version"\s*:\s*"v[0-9]+\.[0-9]+\.[0-9]+' | head -n1 | sed -E 's/.*"v([0-9.]+)$/\1/') || true
+  # Newest LTS release (index.json is newest-first; nightlies/alphas have "lts": false)
+  LATEST=$(curl -fsSL --retry 5 https://nodejs.org/dist/index.json 2>/dev/null | tr '{' '\n' | grep -E '"lts":"[A-Za-z]' | head -n1 | grep -oE '"version":"v[0-9]+\.[0-9]+\.[0-9]+"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+') || true
   [ -n "${LATEST:-}" ] && { echo "$LATEST"; return 0; }
   return 1
 }
@@ -21,7 +16,7 @@ ensure_node() {
     return 0
   fi
   echo "npm not found; installing a local Node.js toolchain..."
-  NODE_VERSION="${NODE_VERSION:-$(get_latest_node_version || echo 22.9.0)}"
+  NODE_VERSION="${NODE_VERSION:-$(get_latest_node_version || echo 26.13.1)}"
   ARCH="$(uname -m)" # arm64 or x86_64
   case "$ARCH" in
     arm64) PLATFORM="darwin-arm64";;

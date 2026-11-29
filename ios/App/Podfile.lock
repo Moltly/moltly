@@ -1,19 +1,19 @@
 PODS:
-  - Capacitor (8.2.0):
+  - Capacitor (8.6.3):
     - CapacitorCordova
-  - CapacitorApp (8.0.1):
+  - CapacitorApp (8.1.2):
     - Capacitor
-  - CapacitorCordova (8.2.0)
-  - CapacitorFilesystem (8.1.2):
+  - CapacitorCordova (8.6.3)
+  - CapacitorFilesystem (8.1.6):
     - Capacitor
-    - IONFilesystemLib (~> 1.1.1)
-  - CapacitorLocalNotifications (8.0.2):
+    - IONFilesystemLib (= 2.0.1)
+  - CapacitorLocalNotifications (8.3.1):
     - Capacitor
-  - CapacitorShare (8.0.1):
+  - CapacitorShare (8.0.3):
     - Capacitor
-  - CapacitorStatusBar (8.0.1):
+  - CapacitorStatusBar (8.0.4):
     - Capacitor
-  - IONFilesystemLib (1.1.2)
+  - IONFilesystemLib (2.0.1)
 
 DEPENDENCIES:
   - "Capacitor (from `../../node_modules/@capacitor/ios`)"
@@ -52,7 +52,7 @@ SPEC CHECKSUMS:
   CapacitorLocalNotifications: 4db83a7f6bdd2f30dcedf5c6f92c415065467a24
   CapacitorShare: 0c58305114538568059bfc07111f22dcb9cb2a82
   CapacitorStatusBar: 32206abd53b14f339763da26f71286deaa891e16
-  IONFilesystemLib: 21a63377696b2d8fab5632ecfb7d2ac67bddb68a
+  IONFilesystemLib: 306469e4c563f61de82d7bca2bbfed9e64d1b2d2
 
 PODFILE CHECKSUM: c1dfb34fc7727a99592a603b46d645df27352b8a
 
