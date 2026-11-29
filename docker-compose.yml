@@ -47,7 +47,9 @@ services:
       start_period: 10s
 
   minio:
-    image: minio/minio:latest
+    # MinIO stopped publishing images (Docker Hub repo deleted Sept 2026). Silo is the
+    # community fork: same S3 API, MINIO_* env vars, and .minio.sys data format.
+    image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z
     container_name: molt-log-minio
     command: server /data --console-address ":9001"
     environment:
@@ -66,7 +68,7 @@ services:
       start_period: 10s
 
   minio-setup:
-    image: minio/mc:latest
+    image: pgsty/mc:RELEASE.2026-11-12T00-00-00Z
     container_name: molt-log-minio-setup
     depends_on:
       minio:

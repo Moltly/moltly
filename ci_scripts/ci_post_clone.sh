@@ -66,7 +66,7 @@ echo "CocoaPods: $(pod --version 2>/dev/null || echo 'missing')"
 if ! command -v bun >/dev/null 2>&1; then
   echo "bun not found; installing..."
   export BUN_INSTALL="${HOME}/.bun"
-  curl -fsSL https://bun.sh/install | bash -s -- bun-v1.1.26 >/dev/null 2>&1 || true
+  curl -fsSL https://bun.sh/install | bash -s -- bun-v1.4.5 >/dev/null 2>&1 || true
   export PATH="${BUN_INSTALL}/bin:$PATH"
   echo "bun: $(bun --version 2>/dev/null || echo 'missing')"
 fi
