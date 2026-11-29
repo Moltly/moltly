@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, TrendingUp, Activity, Calendar, Bell, Droplets, HeartPulse, Egg, QrCode, Search, Edit2, X, Archive, ArchiveRestore, Upload, ImagePlus, Trash2, Megaphone } from "lucide-react";
+import { ChevronDown, ChevronUp, TrendingUp, Activity, Calendar, Bell, Droplets, HeartPulse, Egg, QrCode, Search, Edit2, X, Archive, ArchiveRestore, Upload, ImagePlus, Trash2, Megaphone, FileSpreadsheet } from "lucide-react";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
@@ -29,6 +29,8 @@ interface SpecimensViewProps {
   onUpdateSex?: (specimenId: string, sex: Specimen["sex"]) => Promise<void>;
   onUpdatePairing?: (specimenId: string, data: { pairingStatus: PairingStatus; pairingNotes?: string }) => Promise<void>;
   initialFocusSpecimen?: string;
+  /** Opens the CSV bulk import dialog. */
+  onImportCsv?: () => void;
   readOnly?: boolean;
   ownerId?: string;
   sizeUnit: SizeUnit;
@@ -88,7 +90,7 @@ function getBreedingStatusVariant(status?: BreedingEntry["status"]): "success" |
   }
 }
 
-export default function SpecimensView({ entries, specimens = [], covers, healthEntries = [], breedingEntries = [], onQuickAction, onEdit, onArchive, onUpdateCover, onUpdateSex, onUpdatePairing, initialFocusSpecimen, readOnly, ownerId, sizeUnit }: SpecimensViewProps) {
+export default function SpecimensView({ entries, specimens = [], covers, healthEntries = [], breedingEntries = [], onQuickAction, onEdit, onArchive, onUpdateCover, onUpdateSex, onUpdatePairing, initialFocusSpecimen, onImportCsv, readOnly, ownerId, sizeUnit }: SpecimensViewProps) {
   const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
   const [showQrModal, setShowQrModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -509,6 +511,11 @@ export default function SpecimensView({ entries, specimens = [], covers, healthE
         <p className="text-[rgb(var(--text-soft))] max-w-md mb-4">
           Add your first specimen to start tracking profiles.
         </p>
+        {onImportCsv && !readOnly && (
+          <Button variant="secondary" onClick={onImportCsv}>
+            <FileSpreadsheet className="w-4 h-4" /> Import a collection from CSV
+          </Button>
+        )}
       </div>
     );
   }
@@ -560,6 +567,11 @@ export default function SpecimensView({ entries, specimens = [], covers, healthE
             <Button variant="secondary" size="sm" onClick={() => setShowQrModal(true)} className="whitespace-nowrap">
               <QrCode className="w-4 h-4" /> QR labels
             </Button>
+            {onImportCsv && !readOnly && (
+              <Button variant="secondary" size="sm" onClick={onImportCsv} className="whitespace-nowrap">
+                <FileSpreadsheet className="w-4 h-4" /> Import CSV
+              </Button>
+            )}
             <Button variant="ghost" size="sm" onClick={expandAll}>
               Expand All
             </Button>

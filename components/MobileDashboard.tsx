@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { X, FileText, Shield, Coffee, Smartphone, Sparkles, LogOut, ExternalLink, Upload, Download, BarChart3, KeyRound, Server } from "lucide-react";
+import { X, FileText, Shield, Coffee, Smartphone, Sparkles, LogOut, ExternalLink, Upload, Download, BarChart3, KeyRound, Server, FileSpreadsheet } from "lucide-react";
 import { signOut } from "next-auth/react";
 import { Capacitor } from "@capacitor/core";
 import { useSearchParams } from "next/navigation";
@@ -20,6 +20,8 @@ import BreedingView from "@/components/dashboard/BreedingView";
 import AnalyticsView from "@/components/dashboard/AnalyticsView";
 import CulturesView from "@/components/dashboard/CulturesView";
 import PairingsView from "@/components/dashboard/PairingsView";
+import CsvImportModal from "@/components/dashboard/CsvImportModal";
+import { toLocalRecords, toServerImportPayload, type CsvImportResult } from "@/lib/csv-import";
 import type { MoltEntry, ViewKey, Stage, EntryType, FormState, Attachment, SizeUnit, Specimen, PairingContactMethod, PairingContactPreference, PairingStatus } from "@/types/molt";
 import type { HealthEntry, HealthFormState } from "@/types/health";
 import type { BreedingEntry, BreedingFormState } from "@/types/breeding";
@@ -231,6 +233,7 @@ export default function MobileDashboard() {
   const [isImporting, setIsImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
+  const [showCsvImport, setShowCsvImport] = useState(false);
   const [wscaSyncing, setWscaSyncing] = useState(false);
   const [wscaSyncStatus, setWscaSyncStatus] = useState<string | null>(null);
   const [pairingContactMethod, setPairingContactMethod] = useState<PairingContactMethod | "">("");
@@ -395,6 +398,49 @@ export default function MobileDashboard() {
       await updateSpecimenCover(specimenRef, null);
     },
     [handleUpdateSpecimenCover, specimens, updateSpecimenCover]
+  );
+
+  const handleCsvImport = useCallback(
+    async (result: CsvImportResult): Promise<string> => {
+      const specimenCount = result.specimens.length;
+      const entryCount = result.entries.length;
+      const summary =
+        `Imported ${specimenCount} specimen${specimenCount === 1 ? "" : "s"}` +
+        (entryCount > 0 ? ` and ${entryCount} log entr${entryCount === 1 ? "y" : "ies"}.` : ".");
+
+      if (isSync) {
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          throw new Error("You're offline. Connect to the internet to import.");
+        }
+        const res = await fetch("/api/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(toServerImportPayload(result)),
+          credentials: "include",
+        });
+        const body = (await res.json().catch(() => ({}))) as { error?: string; createdSpecimens?: number };
+        if (!res.ok) throw new Error(body.error || "Import failed.");
+        const [sRes, eRes] = await Promise.all([
+          fetch("/api/specimens?includeArchived=true", { credentials: "include" }),
+          fetch("/api/logs", { credentials: "include" }),
+        ]);
+        if (sRes.ok) {
+          const s = (await sRes.json()) as Specimen[];
+          setSpecimens(Array.isArray(s) ? s : []);
+        }
+        if (eRes.ok) setEntries(await eRes.json());
+        if (typeof body.createdSpecimens === "number" && body.createdSpecimens < specimenCount) {
+          return `${summary} ${specimenCount - body.createdSpecimens} couldn't be saved.`;
+        }
+        return summary;
+      }
+
+      const local = toLocalRecords(result);
+      setSpecimens((prev) => [...prev, ...local.specimens].sort((a, b) => a.name.localeCompare(b.name)));
+      if (local.entries.length > 0) setEntries((prev) => [...local.entries, ...prev]);
+      return summary;
+    },
+    [isSync, setSpecimens, setEntries]
   );
 
   const upsertSpecimenState = useCallback(
@@ -2020,6 +2066,12 @@ export default function MobileDashboard() {
   return (
     <div className="min-h-dvh bg-[rgb(var(--bg))]">
       {/* Info modal */}
+      <CsvImportModal
+        isOpen={showCsvImport}
+        onClose={() => setShowCsvImport(false)}
+        existingSpecimens={specimens}
+        onImport={handleCsvImport}
+      />
       {showInfo && (
         <div
           className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
@@ -2479,6 +2531,14 @@ export default function MobileDashboard() {
                       </label>
                       <button
                         type="button"
+                        onClick={() => setShowCsvImport(true)}
+                        className="px-3 py-2 rounded-[var(--radius)] border border-[rgb(var(--border))] text-[rgb(var(--text))] hover:bg-[rgb(var(--bg-muted))] inline-flex items-center gap-2"
+                        disabled={isImporting}
+                      >
+                        <FileSpreadsheet className="w-4 h-4" /> Import CSV
+                      </button>
+                      <button
+                        type="button"
                         onClick={handleAccountDeletion}
                         disabled={accountDeleting}
                         className="px-3 py-2 rounded-[var(--radius)] border border-[rgb(var(--danger))] text-[rgb(var(--danger))] hover:bg-[rgb(var(--danger-soft))]/20 disabled:opacity-60"
@@ -2605,6 +2665,14 @@ export default function MobileDashboard() {
                           <Upload className="w-4 h-4" /> {isImporting ? "Importing…" : "Import data"}
                         </button>
                       </label>
+                      <button
+                        type="button"
+                        onClick={() => setShowCsvImport(true)}
+                        className="px-3 py-2 rounded-[var(--radius)] border border-[rgb(var(--border))] text-[rgb(var(--text))] hover:bg-[rgb(var(--bg-muted))] inline-flex items-center gap-2"
+                        disabled={isImporting}
+                      >
+                        <FileSpreadsheet className="w-4 h-4" /> Import CSV
+                      </button>
                       <button
                         type="button"
                         onClick={() => (window.location.href = "/login")}
@@ -2833,6 +2901,7 @@ export default function MobileDashboard() {
             breedingEntries={displayBreedingEntries}
             readOnly={isPreviewActive}
             initialFocusSpecimen={linkedSpecimen ?? undefined}
+            onImportCsv={isPreviewActive ? undefined : () => setShowCsvImport(true)}
             ownerId={isPreviewActive ? ownerParam || undefined : session?.user?.id || undefined}
             sizeUnit={formState.sizeUnit}
             onUpdateCover={isPreviewActive ? undefined : handleUpdateSpecimenCover}
