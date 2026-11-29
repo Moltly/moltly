@@ -41,15 +41,21 @@ export function ownedS3Key(url: unknown, ownerId: string): string | null {
   return key;
 }
 
-/** Hosts we are willing to fetch images from: explicit allow-list plus our own S3. */
-const ALLOWED_IMAGE_HOSTS: string[] = (() => {
-  const hosts = new Set<string>();
+/**
+ * Origins we are willing to fetch images from: IMAGE_PROXY_ALLOWED_HOSTS plus our own S3.
+ * Keyed by hostname; the value is the server-configured origin that requests are actually sent to.
+ * Bare hostnames in IMAGE_PROXY_ALLOWED_HOSTS default to https.
+ */
+const ALLOWED_IMAGE_ORIGINS: ReadonlyMap<string, string> = (() => {
+  const origins = new Map<string, string>();
   const add = (value: string) => {
+    const withScheme = /^https?:\/\//i.test(value) ? value : `https://${value}`;
     try {
-      const parsed = new URL(value);
-      if (parsed.hostname) hosts.add(parsed.hostname.toLowerCase());
+      const parsed = new URL(withScheme);
+      const hostname = parsed.hostname.toLowerCase();
+      if (hostname && !origins.has(hostname)) origins.set(hostname, parsed.origin);
     } catch {
-      if (/^[a-z0-9.-]+$/i.test(value)) hosts.add(value.toLowerCase());
+      // ignore malformed config entries
     }
   };
   (process.env.IMAGE_PROXY_ALLOWED_HOSTS || "")
@@ -59,49 +65,41 @@ const ALLOWED_IMAGE_HOSTS: string[] = (() => {
     .forEach(add);
   const s3Base = process.env.S3_PUBLIC_URL || process.env.S3_ENDPOINT || "";
   if (s3Base) add(s3Base);
-  return Array.from(hosts);
+  return origins;
 })();
 
-// The allow-list is the real control; this only stops an allow-listed parent domain from
-// covering loopback. Admin-configured LAN names (e.g. "nas.local") stay fetchable.
-function isLocalHostname(hostname: string): boolean {
-  return hostname === "localhost" || hostname.endsWith(".localhost");
-}
-
-function isIpHostname(hostname: string): boolean {
-  return /^[0-9.]+$/.test(hostname) || hostname.includes(":") || hostname.startsWith("[");
-}
-
 /**
- * Returns a URL only if it is an absolute http(s) URL on an allow-listed host.
- * Fails closed: with no allow-list configured, nothing is fetchable.
+ * Maps a user-supplied URL onto an allow-listed origin. The returned string's scheme, host and port
+ * come only from server config; the user contributes just the path and query, appended to the
+ * configured origin (so a path like "//evil.com" can't change the host). Fails closed: with no
+ * allow-list configured, nothing is fetchable.
  */
-export function resolveAllowedImageUrl(raw: unknown): URL | null {
-  if (typeof raw !== "string" || ALLOWED_IMAGE_HOSTS.length === 0) return null;
+export function resolveAllowedImageUrl(raw: unknown): string | null {
+  if (typeof raw !== "string" || ALLOWED_IMAGE_ORIGINS.size === 0) return null;
+  let parsed: URL;
   try {
-    const url = new URL(raw);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    if (url.username || url.password) return null;
-    const hostname = url.hostname.toLowerCase();
-    if (!hostname || isLocalHostname(hostname) || isIpHostname(hostname)) return null;
-    const allowed = ALLOWED_IMAGE_HOSTS.find((h) => hostname === h || hostname.endsWith(`.${h}`));
-    return allowed ? url : null;
+    parsed = new URL(raw);
   } catch {
     return null;
   }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+  if (parsed.username || parsed.password) return null;
+  const origin = ALLOWED_IMAGE_ORIGINS.get(parsed.hostname.toLowerCase());
+  if (!origin) return null;
+  return `${origin}${parsed.pathname}${parsed.search}`;
 }
 
 const MAX_REMOTE_IMAGE_BYTES = 25 * 1024 * 1024;
 
 /**
- * Fetches an image from an allow-listed host. No redirects (they could point anywhere), a timeout,
+ * Fetches an image from an allow-listed origin. No redirects (they could point anywhere), a timeout,
  * a size cap, and the response must be an image, so non-image internal responses are never stored.
  */
 export async function fetchAllowedImage(raw: unknown): Promise<{ buffer: Buffer; mime: string } | null> {
-  const url = resolveAllowedImageUrl(raw);
-  if (!url) return null;
+  const target = resolveAllowedImageUrl(raw);
+  if (!target) return null;
   try {
-    const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(15_000) });
+    const res = await fetch(target, { redirect: "error", signal: AbortSignal.timeout(15_000) });
     if (!res.ok) return null;
     const mime = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
     if (!mime.startsWith("image/")) return null;
