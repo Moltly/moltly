@@ -3,6 +3,7 @@ import type { MoltEntry, Specimen, SpecimenSex } from "@/types/molt";
 /** Fields a CSV column can be mapped to. */
 export type CsvField =
   | "name"
+  | "genus"
   | "species"
   | "commonName"
   | "sex"
@@ -15,6 +16,7 @@ export type CsvField =
 
 export const CSV_FIELD_LABELS: Record<CsvField, string> = {
   name: "Name",
+  genus: "Genus (joined with species)",
   species: "Species (scientific)",
   commonName: "Common name",
   sex: "Sex",
@@ -27,7 +29,7 @@ export const CSV_FIELD_LABELS: Record<CsvField, string> = {
 };
 
 /** Fields that may only be mapped from a single column. */
-const SINGLE_FIELDS: CsvField[] = ["name", "species", "commonName", "sex", "status", "lastMolt", "lastFed"];
+export const SINGLE_FIELDS: CsvField[] = ["name", "genus", "species", "commonName", "sex", "status", "lastMolt", "lastFed"];
 
 export type DateOrder = "mdy" | "dmy";
 
@@ -114,6 +116,7 @@ const HEADER_ALIASES: [CsvField, RegExp][] = [
   ["lastMolt", /\b(last (molt|moult|shed)(ed)?|(molt|moult|shed) date)\b/],
   ["lastFed", /\b(last (fed|feed|feeding|meal)|(feeding|fed|feed) date)\b/],
   ["commonName", /\bcommon( name)?\b/],
+  ["genus", /\bgenus\b(?! species)/],
   ["species", /\b(species|scientific( name)?|latin( name)?|taxon|genus species)\b/],
   ["sex", /\b(sex|gender)\b/],
   ["status", /\b(status|state|archived|deceased|sold)\b/],
@@ -130,6 +133,7 @@ export function guessMapping(headers: string[]): CsvField[] {
     name: "name",
     "pet name": "name",
     nickname: "name",
+    genus: "genus",
     species: "species",
     "scientific name": "species",
     "common name": "commonName",
@@ -220,6 +224,19 @@ function toIso(y: number, m: number, d: number): string | undefined {
   return date.toISOString().slice(0, 10);
 }
 
+/** "Avicularia" + "avicularia morphotype 1" → "Avicularia avicularia morphotype 1". */
+export function joinGenusSpecies(genus: string, species: string): string | undefined {
+  const g = genus.trim();
+  const sp = species.trim();
+  if (!g) return sp || undefined;
+  const cappedGenus = g.charAt(0).toUpperCase() + g.slice(1);
+  if (!sp) return cappedGenus;
+  // Species column already holds the full binomial ("Avicularia avicularia"). Case-sensitive on
+  // purpose: genus is capitalized, epithets aren't, and tautonyms make the lowercase test ambiguous.
+  if (sp.startsWith(cappedGenus + " ")) return sp;
+  return `${cappedGenus} ${sp}`;
+}
+
 const clip = (s: string, max: number) => (s.length > max ? s.slice(0, max - 1) + "…" : s);
 
 export type CsvImportSpecimen = {
@@ -262,6 +279,7 @@ export function buildCsvImport(csv: ParsedCsv, mapping: CsvField[], options: Bui
   const col = (field: CsvField) => mapping.indexOf(field);
   const idx = {
     name: col("name"),
+    genus: col("genus"),
     species: col("species"),
     commonName: col("commonName"),
     sex: col("sex"),
@@ -278,7 +296,7 @@ export function buildCsvImport(csv: ParsedCsv, mapping: CsvField[], options: Bui
 
   csv.rows.forEach((row, rowIndex) => {
     const get = (i: number) => (i >= 0 ? row[i] ?? "" : "");
-    const species = get(idx.species) || undefined;
+    const species = joinGenusSpecies(get(idx.genus), get(idx.species));
     const commonName = get(idx.commonName) || undefined;
     const name = get(idx.name) || commonName || species;
     if (!name) {

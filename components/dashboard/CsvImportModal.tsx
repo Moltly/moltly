@@ -6,6 +6,7 @@ import Button from "@/components/ui/Button";
 import type { Specimen } from "@/types/molt";
 import {
   CSV_FIELD_LABELS,
+  SINGLE_FIELDS,
   buildCsvImport,
   detectDateOrder,
   guessMapping,
@@ -26,7 +27,6 @@ interface CsvImportModalProps {
 }
 
 const FIELD_OPTIONS = Object.keys(CSV_FIELD_LABELS) as CsvField[];
-const SINGLE_FIELDS: CsvField[] = ["name", "species", "commonName", "sex", "status", "lastMolt", "lastFed"];
 const selectClass =
   "w-full px-2 py-1.5 rounded-[var(--radius)] border border-[rgb(var(--border))] bg-[rgb(var(--surface))] text-[rgb(var(--text))] text-sm";
 
@@ -69,7 +69,7 @@ export default function CsvImportModal({ isOpen, onClose, existingSpecimens, onI
 
   if (!isOpen) return null;
 
-  const hasNameSource = mapping.some((f) => f === "name" || f === "species" || f === "commonName");
+  const hasNameSource = mapping.some((f) => f === "name" || f === "genus" || f === "species" || f === "commonName");
   const usesDates = mapping.includes("lastMolt") || mapping.includes("lastFed");
 
   const handleFile = async (file: File) => {
@@ -219,7 +219,7 @@ export default function CsvImportModal({ isOpen, onClose, existingSpecimens, onI
 
               {!hasNameSource ? (
                 <div className="p-3 rounded-[var(--radius)] bg-[rgb(var(--danger-soft))] text-[rgb(var(--danger))] text-sm">
-                  Map at least one column to Name, Species, or Common name.
+                  Map at least one column to Name, Genus, Species, or Common name.
                 </div>
               ) : result ? (
                 <div>
